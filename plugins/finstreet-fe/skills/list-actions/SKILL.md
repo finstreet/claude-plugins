@@ -82,4 +82,5 @@ See [building-a-new-action.md](building-a-new-action.md).
 4. Always use `nuqs` for URL-based state. No client-side state for pagination, search, sort, group, or archived.
 5. Inside an action slot, always go through `useListActionsContext` for the parser, pagination, and reset registration. Don't reinvent these.
 6. Always reset pagination on filter change (`setPagination(null)` inside the slot's change handler).
-7. Don't import a feature-specific enum into a shared action component — pass cross-action effects in as callback props (see [building-a-new-action.md § A.4](building-a-new-action.md)).
+7. Call a slot's setters directly, never inside `startTransition`: pass `startTransition` to the param's `withOptions` instead, so the control updates at once and only the server navigation waits. Use nuqs 2.10 or later (see [building-a-new-action.md § A.3](building-a-new-action.md)).
+8. Don't import a feature-specific enum into a shared action component — pass cross-action effects in as callback props (see [building-a-new-action.md § A.4](building-a-new-action.md)).
