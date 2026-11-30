@@ -111,12 +111,11 @@ export function DateRangeAction({ translations }: DateRangeActionProps) {
     defaultValues: { dateRange: null },
   });
 
-  // 6. On change: update value and reset pagination
+  // 6. On change: update value and reset pagination. Call the setters
+  // directly, never inside `startTransition` (see the note below).
   const handleChange = (next: { from: string; to: string } | null) => {
-    startTransition(() => {
-      setDateRange(next);
-      setPagination(null);
-    });
+    setDateRange(next);
+    setPagination(null);
   };
 
   return (
@@ -127,16 +126,18 @@ export function DateRangeAction({ translations }: DateRangeActionProps) {
 }
 ```
 
+**Why the setters stay outside `startTransition`.** With `shallow: false`, every change starts a server navigation. A setter called inside React's `startTransition` makes its state update part of that transition, so React keeps showing the old value until the server has answered: the control lags, and a click right after „Zurücksetzen“ can be lost. Called directly, nuqs updates the control at once, and the `startTransition` option from step 3 still puts the navigation in the transition, so `isPending` keeps working for a loading state. This needs nuqs 2.10 or later: older versions let a late sync from an earlier navigation overwrite a value that was still queued (a reset `archived=true` came back).
+
 The six steps, summarized:
 
 | Step | What | Why |
 |------|------|-----|
-| 1 | `useListActionsContext()` | Get `startTransition`, `setPagination`, `searchParams`, `registerFilter`. The context is provided by `useListActions`; everything below depends on it. |
+| 1 | `useListActionsContext()` | Get `startTransition`, `setPagination`, `searchParams`, `registerFilter`. The context is provided by `useListActions`; everything below depends on it. `startTransition` is only for passing to `withOptions` in step 3. |
 | 2 | Throw if `searchParams.<key>` missing | Lists that don't declare the parser shouldn't silently render a broken control — fail loudly at render time. |
-| 3 | `useQueryState(<key>, searchParams.<key>.withOptions({ shallow: false, startTransition, throttleMs: 500 }))` | Bind to URL state through the centralized parser so reset and persistence stay in sync. |
+| 3 | `useQueryState(<key>, searchParams.<key>.withOptions({ shallow: false, startTransition, throttleMs: 500 }))` | Bind to URL state through the centralized parser so reset and persistence stay in sync. The `startTransition` option puts only the server navigation in the transition. |
 | 4 | `useEffect(registerFilter({ key, reset }))` | The global Reset button only clears slots that have registered. Without this, your filter would survive Reset. |
 | 5 | `usePersistedFilters` | Survive navigation away and back. Without this, the value is lost on session navigation. |
-| 6 | `setPagination(null)` on every change | Filter changes invalidate the current page. Skipping this is a silent bug that only surfaces on page 2+. |
+| 6 | `setPagination(null)` on every change, setters called directly | Filter changes invalidate the current page. Skipping this is a silent bug that only surfaces on page 2+. Never wrap the setters in `startTransition`. |
 
 ### A.4 Cross-action effects (prop-based)
 
@@ -154,11 +155,9 @@ export function DateRangeAction({ translations, onDateRangeChange }: DateRangeAc
   // ...steps 1–5 from above
 
   const handleChange = (next: { from: string; to: string } | null) => {
-    startTransition(() => {
-      setDateRange(next);
-      setPagination(null);
-      onDateRangeChange?.(next);
-    });
+    setDateRange(next);
+    setPagination(null);
+    onDateRangeChange?.(next);
   };
 
   // ...
@@ -198,6 +197,7 @@ Don't add margins or top-level spacing — `useListActions` and the consumer's `
 - **Don't read URL state directly.** Always go through `searchParams.<key>` from context. If you call `useQueryState` with your own parser literal, you'll desync from the global reset and persistence wiring.
 - **Don't skip `registerFilter`.** The action will appear to work — until the user clicks "Zurücksetzen" and your filter doesn't clear.
 - **Don't skip `usePersistedFilters`.** The value will vanish when the user navigates away and back, which is jarring on lists where filters are expected to stick.
+- **Don't wrap the setters in `startTransition`.** The control keeps its old value until the server answers, and a late answer can undo a newer change. Pass `startTransition` to `withOptions` instead (step 3).
 - **Don't skip `setPagination(null)`.** Hidden bug: page 2 of a filtered list, change the filter, and the URL still says `page=2` even though there are only 0 results on page 2 of the new filter.
 - **Don't import a feature-specific enum into a shared action.** Use the prop-based decoupling pattern from A.4.
 - **Don't add hardcoded translation strings.** Pass them in via `translations` or label props from the consumer.
